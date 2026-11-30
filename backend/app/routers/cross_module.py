@@ -1,13 +1,129 @@
 """跨模块业务操作接口：串联多个领域服务的组合业务操作。"""
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from app.services import SERVICES
 
 router = APIRouter(prefix="/api/cross", tags=["跨模块操作"])
 
 
+# ---------------------------------------------------------------- 站码迁移
+class StationMigrationPayload(BaseModel):
+    station_id: int
+    new_code: str
+    old_code: str | None = None
+    effective_at: str | None = None
+    operator: str | None = None
+    migration_no: str | None = None
+    remark: str | None = None
+
+
+class MigrationReceiptPayload(BaseModel):
+    accepted: bool = True
+    operator: str | None = None
+    remark: str | None = None
+    received_at: str | None = None
+
+
+class MigrationDeployPayload(BaseModel):
+    deployed: bool = True
+
+
+@router.get("/station/migrations")
+def list_station_migrations(station_id: int | None = None) -> dict[str, Any]:
+    """列出站码迁移单：包含历史依据、旧站码、回单与部署状态。"""
+    station_svc = SERVICES["station"]
+    rows = station_svc.list_migrations(station_id)
+    return {"ok": True, "migrations": rows, "count": len(rows)}
+
+
+@router.post("/station/migrations")
+def create_station_migration(payload: StationMigrationPayload) -> dict[str, Any]:
+    """登记站码迁移：保存原站码/新站码与生效时间，并把站点切到新站码。"""
+    station_svc = SERVICES["station"]
+    entry, error = station_svc.migrate_station(
+        payload.station_id,
+        payload.new_code,
+        old_code=payload.old_code,
+        effective_at=payload.effective_at,
+        operator=payload.operator,
+        migration_no=payload.migration_no,
+        remark=payload.remark,
+    )
+    if entry is None:
+        return {"ok": False, "message": error}
+    return {"ok": True, "message": "站码迁移单已登记", "migration": entry}
+
+
+@router.post("/station/migrations/{migration_id}/receipt")
+def record_migration_receipt(migration_id: int, payload: MigrationReceiptPayload) -> dict[str, Any]:
+    """观测员登记站码迁移回单；决定旧入口能否直接审核迁移前的观测。"""
+    station_svc = SERVICES["station"]
+    entry, message = station_svc.record_receipt(
+        migration_id,
+        accepted=payload.accepted,
+        operator=payload.operator,
+        remark=payload.remark,
+        received_at=payload.received_at,
+    )
+    if entry is None:
+        raise HTTPException(status_code=404, detail=message)
+    return {"ok": True, "message": message, "migration": entry}
+
+
+@router.post("/station/migrations/{migration_id}/deploy")
+def deploy_station_migration(migration_id: int, payload: MigrationDeployPayload) -> dict[str, Any]:
+    """新配置部署：部署后旧站码入口断开，旧码提交会被拒绝。"""
+    station_svc = SERVICES["station"]
+    entry, message = station_svc.deploy_migration(migration_id, payload.deployed)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=message)
+    return {"ok": True, "message": message, "migration": entry}
+
+
+@router.get("/station/resolve/{code}")
+def resolve_station_code(code: str) -> dict[str, Any]:
+    """把当前站码或历史站码解析到唯一站点（精确匹配，不做前缀归属）。"""
+    station_svc = SERVICES["station"]
+    resolved = station_svc.resolve_station(code)
+    if resolved is None:
+        return {"ok": False, "code": code, "message": "站码未登记"}
+    station = resolved["station"]
+    return {
+        "ok": True,
+        "code": code,
+        "matched_by": resolved["matched_by"],
+        "station_id": resolved["station_id"],
+        "station_name": station.get("站点名称"),
+        "current_code": station.get("站点代码"),
+        "codes": station_svc.codes_for_station(resolved["station_id"]),
+        "migration": resolved["migration"],
+    }
+
+
+@router.get("/observation/by-code/{code}")
+def observations_by_code(code: str) -> dict[str, Any]:
+    """按新码或旧码检索既有观测、采集原站码与当班可办范围。"""
+    obs_svc = SERVICES["observation"]
+    obs_svc.backfill_identities()
+    return {"ok": True, "data": obs_svc.observations_by_code(code)}
+
+
+@router.get("/observation/{entry_id}/eligibility")
+def observation_eligibility(entry_id: int, station_code: str | None = None) -> dict[str, Any]:
+    """查看某条观测能否从指定站码入口直接审核。"""
+    obs_svc = SERVICES["observation"]
+    entry = obs_svc.get_entry(entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="观测记录不存在")
+    return {"ok": True, "eligibility": obs_svc.review_eligibility(entry, station_code)}
+
+
+# ---------------------------------------------------------------- 其他跨模块
 @router.post("/quality/batch-evaluate")
 def batch_quality_evaluate() -> dict:
     """全站点质量评估+自动触发预警。链路：observation→calibration→quality→notification"""

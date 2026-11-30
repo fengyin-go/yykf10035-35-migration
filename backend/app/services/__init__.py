@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from app.services.base import BaseModuleService
 from app.services.station import StationService
+from app.services.station_migration import StationMigrationService
 from app.services.observation import ObservationService
 from app.services.report import ReportService
 from app.services.route_alert import RouteAlertService
@@ -25,6 +26,7 @@ from app.services.review_cycle import ReviewCycleService
 
 SERVICES: dict[str, BaseModuleService] = {
     "station": StationService(),
+    "station_migration": StationMigrationService(),
     "observation": ObservationService(),
     "report": ReportService(),
     "route_alert": RouteAlertService(),

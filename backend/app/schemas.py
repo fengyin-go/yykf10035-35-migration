@@ -24,8 +24,15 @@ class ActionResult(BaseModel):
 class EntryPayload(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
     remark: str | None = None
+    # 入口上下文：观测登记/审核时用于区分新旧站码入口与操作人。
+    station_code: str | None = None
+    operator: str | None = None
+    submitted_at: str | None = None
 
 
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 从哪个站码入口发起审核；留空时按记录自身最后提交站码判断。
+    station_code: str | None = None
+    operator: str | None = None

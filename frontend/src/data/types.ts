@@ -18,6 +18,8 @@ export type ModuleMeta = {
   actions: string[]
   actionTargets: Record<string, string>
   metrics: string[]
+  // 只读模块（如站码迁移单）：由跨模块接口办理，页面不提供登记入口。
+  readOnlyCreate?: boolean
 }
 
 export type PageResult = {

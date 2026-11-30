@@ -6,7 +6,7 @@
         <p class="page-desc">{{ meta.desc }}</p>
       </div>
       <div class="page-actions">
-        <button class="btn primary" data-testid="open-create" type="button" @click="openCreate">
+        <button class="btn primary" data-testid="open-create" type="button" :disabled="meta.readOnlyCreate" @click="openCreate">
           登记{{ meta.entity }}
         </button>
         <button class="btn" data-testid="export" type="button" @click="exportRows">
@@ -145,6 +145,10 @@ async function exportRows() {
 }
 
 function openCreate() {
+  if (meta.readOnlyCreate) {
+    errorMessage.value = `${meta.name}请在跨模块接口办理登记`
+    return
+  }
   createValues.value = Object.fromEntries(meta.fields.map((field) => [field, '']))
   errorMessage.value = ''
   showCreate.value = true

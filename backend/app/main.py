@@ -5,14 +5,25 @@
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import ROUTERS
+from app.services import SERVICES
 from app.store import store
 
-app = FastAPI(title="航空气象情报协作台", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """存量数据接续：启动时给旧观测补齐采集站码与站点身份，幂等。"""
+    SERVICES["observation"].backfill_identities()
+    yield
+
+
+app = FastAPI(title="航空气象情报协作台", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
